@@ -1,0 +1,61 @@
+Review specification prepared by ChatGPT from the instructor's Lab 5 page.
+This is not a claim that the student already sent this exact prompt.
+
+Implement and check these prescribed interfaces in lab5.py:
+  kernel_dft(a, shape)
+  prox_data(v, y, a_hat, sigma_w, sigma_p)
+  denoise_qggmrf(v, sigma_n, sigma_x, p, q, T, num_iters)
+  pnp_admm(y, a_hat, denoiser, sigma_w, sigma_p, num_iters)
+  pnp_qggmrf_map(y, a_hat, sigma_w, sigma_p, sigma_n, sigma_x, p, q, T,
+                 num_iters, inner_iters)
+  denoise_dnn(v, sigma_n)
+  pnp_prox_grad(y, a_hat, denoiser, sigma_w, sigma_p, num_iters) [optional]
+
+Use float64 real image arrays (H,W), complex128 Fourier arrays, and no pixel loops.
+Use the course's kodim23.pgm, scaled by 255, and Levin kernel 1 with circular
+convolution. Validate the DFT kernel placement against the unchanged Lab 3
+forward operator. Place the kernel center at index (0,0) before its FFT.
+
+The data proximal operator is
+ F(v) = v + IDFT[conj(a_hat) * DFT(y-A v) / sigma_w^2 /
+                 (abs(a_hat)^2/sigma_w^2 + 1/sigma_p^2)].real.
+Do not invert the blur or add ad-hoc stabilizers to its frequency response.
+
+Let h(x) be the Lab 4 QGGMRF prior over valid, unordered neighbor pairs. Axial
+weights are 1/6; diagonals are 1/12. The prior does not wrap at image edges.
+Potential:
+ rho(d) = |d|^p/(p*sigma_x^p) /
+          (1 + |d/(T*sigma_x)|^(p-q)), with p=2, q=1.2, T=1.
+Use the finite small-difference limit to avoid fractional-power NaNs at zero.
+No extra factor 1/2 is needed when each undirected edge is counted once.
+
+H(v) minimizes h(z) + ||z-v||^2/(2*sigma_n^2). Use the Lab 4 surrogate steepest
+step with A=I, omega=1, and no clipping. Compute the directional curvature from
+the current pair weights. Verify this analytic implementation against Lab 4's
+autograd implementation.
+
+ADMM initializes u=0,v=y, then repeats x=F(v-u), v=H(x+u), u=u+x-v. Return x and
+a history of ||x-v||/||x||, one entry per update. Keep F and H independent.
+For pnp_qggmrf_map, initialize each inner solve from the previous v, keeping the
+new anchor x+u fixed throughout its 20 inner updates. Run 100 outer iterations.
+Use sigma_n=sigma_p=0.05, sigma_x=0.020 for the MAP comparison. Sweep sigma_p
+through 0.025,0.05,0.10 while holding sigma_n=0.05. Do not tie the two in the sweep.
+
+Load the pretrained grayscale deepinv.models.DRUNet once, using float32 weights,
+eval mode, and no_grad. Wrap a float64 (H,W) image as float32 (1,1,H,W), with the
+noise level in [0,1] units, then convert the output back to float64. Do not train,
+replace the network, clip iterates, or silently change the noise level. Run 50
+ADMM iterations with sigma_n=0.03 and sigma_p=0.05, followed by the same sigma_p
+sweep with sigma_n fixed.
+
+Optional PnP-PG: initialize x=y and repeat
+ x_new=denoiser(x - sigma_p^2 * A^T(Ax-y)/sigma_w^2).
+Return the history ||x_new-x||/||x_new||. Run the two specified 50-iteration
+settings (sigma_p,sigma_n)=(0.05,0.03) and (0.025,0.015).
+
+Use sigma_w=0.02 and seed 0 throughout. Reuse exactly the same noisy y in every
+run. Save unclipped arrays, full-image RMSEs, histories, elapsed times, source
+fingerprints, and crop coordinates. Produce display-only crops of size 128x128.
+Do not state that finite-iteration reconstructions exactly match; calculate the
+actual RMS difference. Do not claim that a DRUNet convergence plot is a MAP-cost
+plot or that theoretical nonexpansiveness has been proved for this network.
